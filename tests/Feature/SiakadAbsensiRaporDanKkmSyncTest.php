@@ -377,4 +377,84 @@ class SiakadAbsensiRaporDanKkmSyncTest extends TestCase
         $resUmumDetail->assertSee('Set KKM (84)', false);
         $resUmumDetail->assertSee('const KKM = 84;', false);
     }
+
+    public function test_extract_tingkat_dan_kkm_untuk_format_nama_kelas_tanpa_kata_kelas()
+    {
+        $this->assertEquals('1', mata_pelajaran::extractTingkat('SD 1A'));
+        $this->assertEquals('1', mata_pelajaran::extractTingkat('SD 1B'));
+        $this->assertEquals('7', mata_pelajaran::extractTingkat('SMP 7A'));
+        $this->assertEquals('2', mata_pelajaran::extractTingkat('2B'));
+        $this->assertEquals('2', mata_pelajaran::extractTingkat('SD Kelas 2B'));
+        $this->assertEquals('7', mata_pelajaran::extractTingkat('VII A'));
+        $this->assertEquals('A', mata_pelajaran::extractTingkat('TK A'));
+        $this->assertEquals('B', mata_pelajaran::extractTingkat('TK-B'));
+        $this->assertEquals('A', mata_pelajaran::extractTingkat('TK Kelas A KELAS B'));
+        $this->assertNull(mata_pelajaran::extractTingkat('Kelas Uji Inval'));
+
+        $guru = guru::firstOrFail();
+        $guru->guru_tetap = 1;
+        $guru->save();
+
+        $sekolahSd = jenis_sekolah::whereRaw('LOWER(jenis) = ?', ['sd'])->first() ?? jenis_sekolah::firstOrFail();
+        $tahunAjaran = tahun_ajaran::first();
+        $jam = jam_pelajaran::first() ?? jam_pelajaran::create([
+            'jam_ke' => 4,
+            'jam_mulai' => '10:00:00',
+            'jam_selesai' => '10:45:00',
+        ]);
+
+        $ruang1A = ruang_kelas::create(['nama_ruang' => 'SD 1A Uji']);
+        $kelas1A = kelas::create(['nama_kelas' => 'SD 1A Uji']);
+
+        $ruang1B = ruang_kelas::create(['nama_ruang' => 'SD 1B Uji']);
+        $kelas1B = kelas::create(['nama_kelas' => 'SD 1B Uji']);
+
+        $mapelBind = mata_pelajaran::create([
+            'nama_mapel' => 'BAHASA INDONESIA Uji 1A',
+            'sekolah_id' => $sekolahSd->id,
+            'kkm' => 70,
+        ]);
+
+        foreach ([1 => 65, 2 => 67, 3 => 69, 4 => 71, 5 => 73, 6 => 75] as $tingkat => $kkmVal) {
+            kkm_mapel_tingkat::create([
+                'mapel_id' => $mapelBind->id,
+                'tingkat' => (string) $tingkat,
+                'kkm' => $kkmVal,
+            ]);
+        }
+
+        $jadwal1A = jadwal_pelajaran::create([
+            'guru_id' => $guru->id,
+            'kelas_id' => $kelas1A->id,
+            'mapel_id' => $mapelBind->id,
+            'jam_pelajaran_id' => $jam->id,
+            'tahun_ajaran_id' => $tahunAjaran ? $tahunAjaran->id : 1,
+            'hari' => 'senin',
+        ]);
+        $jadwal1B = jadwal_pelajaran::create([
+            'guru_id' => $guru->id,
+            'kelas_id' => $kelas1B->id,
+            'mapel_id' => $mapelBind->id,
+            'jam_pelajaran_id' => $jam->id,
+            'tahun_ajaran_id' => $tahunAjaran ? $tahunAjaran->id : 1,
+            'hari' => 'selasa',
+        ]);
+
+        $guruSession = [
+            'role' => 'g',
+            'id' => $guru->id,
+            'id_akun' => $guru->user_id,
+            'nama' => $guru->nama,
+            'hasLogin' => true,
+        ];
+
+        foreach ([$jadwal1A, $jadwal1B] as $jadwalItem) {
+            $res = $this->withSession($guruSession)->get("/sk/input-nilai-detail/{$jadwalItem->id}");
+            $res->assertStatus(200);
+            $this->assertEquals(65, $res->viewData('kkm'));
+            $res->assertSee('Standar KKM: <strong>65</strong>', false);
+            $res->assertSee('Set KKM (65)', false);
+            $res->assertSee('const KKM = 65;', false);
+        }
+    }
 }
