@@ -94,20 +94,20 @@ class mata_pelajaran extends Model
 
     /**
      * Ekstrak tingkatan kelas dari nama ruang kelas / nama kelas
-     * Contoh: "SD Kelas 1 A" -> "1", "SMP Kelas 7 B" -> "7", "VII A" -> "7", "TK A" -> "A"
+     * Contoh: "SD Kelas 1 A" -> "1", "SD 1A" -> "1", "SMP Kelas 7 B" -> "7", "VII A" -> "7", "TK A" -> "A"
      */
     public static function extractTingkat($nama_kelas)
     {
         if (!$nama_kelas) return null;
         $nama = trim($nama_kelas);
 
-        // Pola 1: "Kelas (\d+)" misal "SD Kelas 1 A", "SMP Kelas 8 REGULER"
-        if (preg_match('/Kelas\s+(\d+)/i', $nama, $matches)) {
-            return (string)$matches[1];
+        // Pola 1: "Kelas (\d{1,2})" misal "SD Kelas 1 A", "SMP Kelas 8 REGULER", "SD Kelas 2B"
+        if (preg_match('/Kelas\s+(\d{1,2})(?=$|[\s\-]|[A-Za-z])/i', $nama, $matches)) {
+            return (string) intval($matches[1]);
         }
 
-        // Pola 2: Angka Romawi misal VII, VIII, IX, X, XI, XII
-        if (preg_match('/\b(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\b/i', $nama, $matches)) {
+        // Pola 2: Angka Romawi berdiri sendiri misal VII A, VII-A, X IPA 1
+        if (preg_match('/(?:^|[\s\-])(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)(?=$|[\s\-])/i', $nama, $matches)) {
             $romawiMap = [
                 'I' => '1', 'II' => '2', 'III' => '3', 'IV' => '4', 'V' => '5', 'VI' => '6',
                 'VII' => '7', 'VIII' => '8', 'IX' => '9', 'X' => '10', 'XI' => '11', 'XII' => '12'
@@ -118,14 +118,20 @@ class mata_pelajaran extends Model
             }
         }
 
-        // Pola 3: TK A atau TK B
-        if (preg_match('/TK\s+(?:Kelas\s+)?([AB])/i', $nama, $matches)) {
+        // Pola 3: TK/PAUD A atau B (misal "TK A", "TK-A", "TK A1", "TK Kelas A", "PAUD B", "Kelas A")
+        if (preg_match('/(?:TK|PAUD)\s*[-]?\s*(?:Kelas\s+)?([AB])(?=$|[\s\-]|\d)/i', $nama, $matches)) {
+            return strtoupper($matches[1]);
+        }
+        if (preg_match('/\bKelas\s+([AB])(?=$|[\s\-]|\d)/i', $nama, $matches)) {
             return strtoupper($matches[1]);
         }
 
-        // Pola 4: Angka berdiri sendiri
-        if (preg_match('/\b(\d+)\b/', $nama, $matches)) {
-            return (string)$matches[1];
+        // Pola 4: Angka tingkat 1-12 berdiri sendiri atau menempel huruf rombel (misal "SD 1A", "SD 1B", "SMP 7A", "2B", "10 IPA 1")
+        if (preg_match('/(?:^|[\s\-])(\d{1,2})(?=$|[\s\-]|[A-Za-z])/', $nama, $matches)) {
+            $angka = intval($matches[1]);
+            if ($angka >= 1 && $angka <= 12) {
+                return (string) $angka;
+            }
         }
 
         return null;
