@@ -245,7 +245,7 @@ class SiakadEditAbsensiDanLogTest extends TestCase
         $resPage = $this->withSession($this->adminSession)->get("/sk/absensi-walas?kelas_id={$ruang->id}&tanggal=2026-12-02");
         $resPage->assertStatus(200);
         $resPage->assertSee($siswa->nama, false);
-        $resPage->assertSee('Edit Status', false);
+        $resPage->assertSee('bukaModalEditAbsensi', false);
 
         $resSave = $this->withSession($this->adminSession)->post('/sk/simpan-absensi-walas', [
             'kelas_id' => $ruang->id,
