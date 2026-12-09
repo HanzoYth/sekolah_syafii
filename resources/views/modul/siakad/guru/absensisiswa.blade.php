@@ -851,6 +851,13 @@
                     `;
                 }
 
+                // Tampilkan hanya status tunggal (Hadir/Sakit/Izin/Alpa) khusus mapel ini
+                document.querySelectorAll('.view-semua-mapel').forEach(el => el.classList.add('hidden'));
+                document.querySelectorAll('.mapel-single-item').forEach(el => el.classList.add('hidden'));
+                document.querySelectorAll(`.mapel-single-item.mapel-item-${jadwalId}`).forEach(el => el.classList.remove('hidden'));
+            }
+        }
+
         // Modal Edit Status Kehadiran Siswa (Admin & Wali Kelas)
         let editStatusAwal = '';
 
