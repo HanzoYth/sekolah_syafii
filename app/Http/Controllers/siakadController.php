@@ -2056,16 +2056,49 @@ class siakadController extends Controller
     }
 
     public function absensiWalas(Request $request) {
-        $check = $this->guardRoles(['g']);
+        $check = $this->guardRoles(['g', 'a']);
         if ($check) return $check;
 
-        $guru_id = session('id');
-        $wallas = \App\Models\wallas::with('ruangKelas')->where('guru_id', $guru_id)->first();
-        if (!$wallas) {
-            return redirect()->back()->with('error', 'Anda bukan Wali Kelas.');
+        $isAdmin = session('role') === 'a';
+        $daftar_semua_kelas = collect();
+
+        if ($isAdmin) {
+            $daftar_semua_kelas = \App\Models\ruang_kelas::orderBy('nama_ruang')->get();
+            $kelas_id = $request->query('kelas_id', $daftar_semua_kelas->first()->id ?? null);
+            $wallas = $kelas_id
+                ? \App\Models\wallas::with(['ruangKelas', 'guru'])->where('kelas_id', $kelas_id)->first()
+                : null;
+            if (!$wallas && $kelas_id) {
+                $rk = \App\Models\ruang_kelas::find($kelas_id);
+                if (!$rk) {
+                    return redirect('/sk/das')->with('error', 'Data kelas tidak ditemukan.');
+                }
+                $wallas = (object) [
+                    'kelas_id' => $rk->id,
+                    'ruangKelas' => $rk,
+                    'guru' => (object) ['nama' => 'Belum Ditentukan', 'nip' => '-'],
+                ];
+            }
+            if (!$wallas) {
+                return redirect('/sk/das')->with('error', 'Data kelas tidak ditemukan.');
+            }
+        } else {
+            $guru_id = session('id');
+            $wallas = \App\Models\wallas::with(['ruangKelas', 'guru'])->where('guru_id', $guru_id)->first();
+            if (!$wallas) {
+                return redirect()->back()->with('error', 'Anda bukan Wali Kelas.');
+            }
         }
 
-        $tanggal = $request->input('tanggal', date('Y-m-d'));
+        $tanggal = trim((string) $request->input('tanggal', date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            $tanggal = date('Y-m-d');
+        }
+        if ($tanggal > date('Y-m-d')) {
+            session()->flash('error', 'Tanggal masa depan tidak dapat dipilih. Menampilkan presensi hari ini.');
+            $tanggal = date('Y-m-d');
+        }
+
         $tab = $request->input('tab', 'harian');
         $carbonTanggal = \Carbon\Carbon::parse($tanggal)->locale('id');
         $hari_terpilih = strtolower($carbonTanggal->isoFormat('dddd'));
@@ -2102,14 +2135,26 @@ class siakadController extends Controller
             ->get()
             ->groupBy('siswa_id');
 
-        // 4. Ambil Absensi Harian Wali Kelas yang sudah pernah diverifikasi/disimpan manual (jadwal_pelajaran_id = null)
+        // 4. Ambil Absensi Harian Wali Kelas / Admin yang sudah pernah diverifikasi/diedit (jadwal_pelajaran_id = null)
         $absensi_walas_db = \App\Models\absensi_siswa::whereIn('kelas_id', $kelas_ids_query)
             ->whereNull('jadwal_pelajaran_id')
             ->whereDate('tanggal', $tanggal)
+            ->orderByDesc('id')
             ->get()
             ->keyBy('siswa_id');
 
-        // 5. Konsolidasi Kehadiran Otomatis Siswa Hari Ini
+        // Ambil catatan perubahan terakhir per siswa pada tanggal terpilih
+        $logs_hari_ini = $siswa->isNotEmpty()
+            ? \App\Models\absensi_siswa_log::whereIn('siswa_id', $siswa->pluck('id'))
+                ->whereDate('tanggal', $tanggal)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get()
+                ->groupBy('siswa_id')
+                ->map(fn ($items) => $items->first())
+            : collect();
+
+        // 5. Konsolidasi Kehadiran Otomatis Siswa Hari Ini (Prioritaskan hasil edit/verifikasi harian Walas/Admin)
         $konsolidasi_siswa = [];
         $total_hadir = 0;
         $total_sakit = 0;
@@ -2130,7 +2175,11 @@ class siakadController extends Controller
             });
             $ket_teks = $catatan_khusus ? $catatan_khusus->keterangan : '';
 
-            if ($catatan_mapel->isNotEmpty()) {
+            if ($absen_walas) {
+                $status_terpilih = $absen_walas->status;
+                $sumber = 'walas';
+                $keterangan_default = $absen_walas->keterangan ?? '';
+            } elseif ($catatan_mapel->isNotEmpty()) {
                 $sumber = 'mapel';
                 if ($catatan_mapel->contains('status', 's')) {
                     $status_terpilih = 's';
@@ -2145,10 +2194,6 @@ class siakadController extends Controller
                     $status_terpilih = 'h';
                     $keterangan_default = $ket_teks ?: '';
                 }
-            } elseif ($absen_walas) {
-                $status_terpilih = $absen_walas->status;
-                $sumber = 'mapel';
-                $keterangan_default = $absen_walas->keterangan ?? '';
             } else {
                 $status_terpilih = 'h';
                 $sumber = 'belum';
@@ -2184,8 +2229,10 @@ class siakadController extends Controller
 
             $konsolidasi_siswa[$s->id] = [
                 'status' => $status_terpilih,
+                'status_awal' => $sumber === 'belum' ? '' : $status_terpilih,
                 'sumber' => $sumber,
                 'keterangan' => $keterangan_default,
+                'last_log' => $logs_hari_ini->get($s->id),
                 'mapel_info' => $mapel_info,
                 'total_mapel_hadir' => $catatan_mapel->where('status', 'h')->count(),
                 'total_mapel_sesi' => $catatan_mapel->count()
@@ -2226,45 +2273,153 @@ class siakadController extends Controller
             ];
         }
 
+        // 7. Data Riwayat Perubahan Status Kehadiran (Log Audit)
+        $log_scope = $isAdmin ? $request->query('log_scope', 'kelas') : 'kelas';
+        $logQuery = \App\Models\absensi_siswa_log::with(['siswa', 'ruangKelas'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+        if (!$isAdmin || ($log_scope !== 'semua' && $wallas && $wallas->kelas_id)) {
+            $logQuery->where('kelas_id', $wallas->kelas_id);
+        }
+        $riwayat_log = $logQuery->limit(200)->get();
+
         return view('modul.siakad.guru.absensisiswa', compact(
             'wallas', 'siswa', 'tanggal', 'hari_indonesia', 'jadwal_hari_ini',
             'absensi_guru_hari_ini', 'konsolidasi_siswa', 'rekap', 'rekap_akumulasi', 
-            'total_hari_efektif', 'tab'
+            'total_hari_efektif', 'tab', 'isAdmin', 'daftar_semua_kelas', 'riwayat_log', 'log_scope'
         ));
     }
 
     public function simpanAbsensiWalas(Request $request) {
-        $check = $this->guardRoles(['g']);
+        $check = $this->guardRoles(['g', 'a']);
         if ($check) return $check;
 
-        $guru_id = session('id');
-        $wallas = \App\Models\wallas::with('ruangKelas')->where('guru_id', $guru_id)->first();
-        if (!$wallas) return redirect()->back();
-
-        $tanggal = $request->input('tanggal');
-        $status_absen = $request->input('status', []); // array siswa_id => status
-        $keterangan = $request->input('keterangan', []); // array siswa_id => keterangan
-
-        // Sinkronisasi dengan tabel ruang_kelas (foreign key absensi_siswa.kelas_id -> ruang_kelas.id)
-        $kelas_id_absensi = $wallas->kelas_id;
-
-        foreach ($status_absen as $siswa_id => $status) {
-            \App\Models\absensi_siswa::updateOrCreate(
-                [
-                    'tanggal' => $tanggal,
-                    'siswa_id' => $siswa_id,
-                    'kelas_id' => $kelas_id_absensi,
-                    'jadwal_pelajaran_id' => null
-                ],
-                [
-                    'status' => $status,
-                    'keterangan' => $keterangan[$siswa_id] ?? null,
-                    'guru_id' => $guru_id
-                ]
-            );
+        $tanggal = trim((string) $request->input('tanggal', ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            return redirect()->back()->with('error', 'Format tanggal tidak valid.');
+        }
+        if ($tanggal > date('Y-m-d')) {
+            return redirect()->back()->with('error', 'Tidak dapat mengedit status kehadiran untuk tanggal di masa depan.');
         }
 
-        return redirect()->back()->with('success', 'Absensi harian kelas berhasil disimpan!');
+        $isAdmin = session('role') === 'a';
+        if ($isAdmin) {
+            $kelas_id_absensi = (int) $request->input('kelas_id');
+            $ruangKelas = $kelas_id_absensi ? \App\Models\ruang_kelas::find($kelas_id_absensi) : null;
+            if (!$ruangKelas) {
+                return redirect()->back()->with('error', 'Data kelas tidak ditemukan.');
+            }
+            $wallasKelas = \App\Models\wallas::where('kelas_id', $kelas_id_absensi)->first();
+            $guru_id_record = $wallasKelas && $wallasKelas->guru_id
+                ? (int) $wallasKelas->guru_id
+                : (int) \App\Models\guru::value('id');
+            $aktorRole = 'Admin';
+            $aktorId = (int) session('id');
+            $aktorNama = session('nama') ?: 'Administrator';
+        } else {
+            $guru_id = session('id');
+            $wallas = \App\Models\wallas::with(['ruangKelas', 'guru'])->where('guru_id', $guru_id)->first();
+            if (!$wallas) {
+                return redirect()->back()->with('error', 'Anda bukan Wali Kelas.');
+            }
+            $kelas_id_absensi = (int) $wallas->kelas_id;
+            $guru_id_record = (int) $guru_id;
+            $aktorRole = 'Wali Kelas';
+            $aktorId = (int) $guru_id;
+            $aktorNama = session('nama') ?: ($wallas->guru->nama ?? 'Wali Kelas');
+        }
+
+        $items = [];
+        if ($request->filled('siswa_id') && !is_array($request->input('status'))) {
+            $items[(int) $request->input('siswa_id')] = [
+                'status' => strtolower(trim((string) $request->input('status'))),
+                'alasan' => trim((string) $request->input('alasan', $request->input('keterangan', ''))),
+            ];
+        } else {
+            $status_absen = $request->input('status', []);
+            $keterangan = $request->input('keterangan', []);
+            $alasan_map = $request->input('alasan', []);
+            if (is_array($status_absen)) {
+                foreach ($status_absen as $sid => $st) {
+                    $items[(int) $sid] = [
+                        'status' => strtolower(trim((string) $st)),
+                        'alasan' => trim((string) ($alasan_map[$sid] ?? $keterangan[$sid] ?? '')),
+                    ];
+                }
+            }
+        }
+
+        if (empty($items)) {
+            return redirect()->back()->with('error', 'Tidak ada data status kehadiran yang dikirim.');
+        }
+
+        $prepared = [];
+        foreach ($items as $siswa_id => $payload) {
+            $statusBaru = $payload['status'];
+            $alasan = $payload['alasan'];
+
+            if (!in_array($statusBaru, ['h', 's', 'i', 'a'], true)) {
+                return redirect()->back()->with('error', 'Status kehadiran tidak valid.');
+            }
+
+            $siswaMilikKelas = \App\Models\siswa::where('id', $siswa_id)
+                ->where('kelas_id', $kelas_id_absensi)
+                ->exists();
+            if (!$siswaMilikKelas) {
+                return redirect()->back()->with('error', 'Siswa tidak terdaftar pada kelas yang dipilih.');
+            }
+
+            $recordsOnDate = \App\Models\absensi_siswa::where('siswa_id', $siswa_id)
+                ->whereDate('tanggal', $tanggal)
+                ->get();
+            $statusLama = \App\Models\absensi_siswa::resolveStatusHarian($recordsOnDate);
+
+            $isChanged = ($statusLama !== null && $statusLama !== $statusBaru);
+            if (($isChanged || in_array($statusBaru, ['s', 'i', 'a'], true)) && $alasan === '') {
+                return redirect()->back()->with('error', 'Keterangan / alasan perubahan wajib diisi saat mengubah status kehadiran.');
+            }
+
+            $prepared[] = [
+                'siswa_id' => $siswa_id,
+                'status_lama' => $statusLama,
+                'status_baru' => $statusBaru,
+                'alasan' => $alasan,
+            ];
+        }
+
+        foreach ($prepared as $item) {
+            $absenRecord = \App\Models\absensi_siswa::updateOrCreate(
+                [
+                    'tanggal' => $tanggal,
+                    'siswa_id' => $item['siswa_id'],
+                    'kelas_id' => $kelas_id_absensi,
+                    'jadwal_pelajaran_id' => null,
+                ],
+                [
+                    'status' => $item['status_baru'],
+                    'keterangan' => $item['alasan'] !== '' ? $item['alasan'] : null,
+                    'guru_id' => $guru_id_record,
+                ]
+            );
+
+            if ($item['status_lama'] !== $item['status_baru'] || $item['alasan'] !== '') {
+                \App\Models\absensi_siswa_log::create([
+                    'absensi_siswa_id' => $absenRecord->id,
+                    'siswa_id' => $item['siswa_id'],
+                    'kelas_id' => $kelas_id_absensi,
+                    'tanggal' => $tanggal,
+                    'status_lama' => $item['status_lama'],
+                    'status_baru' => $item['status_baru'],
+                    'alasan' => $item['alasan'] !== '' ? $item['alasan'] : ('Penyesuaian status harian oleh ' . $aktorRole),
+                    'diubah_oleh_role' => $aktorRole,
+                    'diubah_oleh_id' => $aktorId,
+                    'diubah_oleh_nama' => $aktorNama,
+                ]);
+            }
+        }
+
+        $redirectUrl = "/sk/absensi-walas?tab=harian&tanggal={$tanggal}" . ($isAdmin ? "&kelas_id={$kelas_id_absensi}" : '');
+        return redirect($redirectUrl)->with('success', 'Status kehadiran harian siswa berhasil diperbarui!');
     }
 
     public function raporWalas(Request $request) {
