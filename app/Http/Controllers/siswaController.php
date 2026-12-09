@@ -110,19 +110,8 @@ class siswaController extends Controller
         $tahun_aktif = tahun_ajaran::where('aktif', 1)->first() ?? tahun_ajaran::orderByDesc('id')->first();
         $tahun_nama = $tahun_aktif->nama ?? '2026/2027';
 
-        // 1. Rekap Kehadiran Siswa
-        $absensi_harian = absensi_siswa::where('siswa_id', $siswa_id)->whereNull('jadwal_pelajaran_id')->get();
-        $absensi_sumber = $absensi_harian->isNotEmpty() ? $absensi_harian : absensi_siswa::where('siswa_id', $siswa_id)->get();
-        $total_absen = $absensi_sumber->count();
-        $hadir_absen = $absensi_sumber->where('status', 'h')->count();
-        $rekap_absen = [
-            'hadir' => $hadir_absen,
-            'sakit' => $absensi_sumber->where('status', 's')->count(),
-            'izin' => $absensi_sumber->where('status', 'i')->count(),
-            'alpa' => $absensi_sumber->where('status', 'a')->count(),
-            'total' => $total_absen,
-            'persentase' => $total_absen > 0 ? round(($hadir_absen / $total_absen) * 100) : 100,
-        ];
+        // 1. Rekap Kehadiran Siswa (1 status kehadiran per hari)
+        $rekap_absen = absensi_siswa::rekapHarianSiswa((int) $siswa_id, 100);
 
         // 2. Jadwal Pelajaran Hari Ini & Jurnal Materi
         $nama_ruang = $data_kelas->nama_ruang ?? '';
@@ -154,7 +143,8 @@ class siswaController extends Controller
         }
 
         // 3. Rekap Nilai Akademik Terbaru
-        $nilai_db = nilai::with(['mata_pelajaran', 'jenis_penilaian'])->where('siswa_id', $siswa_id)->get();
+        $tingkat_siswa = \App\Models\mata_pelajaran::extractTingkat($nama_ruang);
+        $nilai_db = nilai::with(['mata_pelajaran.kkm_tingkat', 'jenis_penilaian'])->where('siswa_id', $siswa_id)->get();
         $map_nilai = [];
         foreach ($nilai_db as $n) {
             if (!$n->mata_pelajaran || !$n->jenis_penilaian) continue;
@@ -162,7 +152,7 @@ class siswaController extends Controller
             if (!isset($map_nilai[$m_id])) {
                 $map_nilai[$m_id] = [
                     'nama_mapel' => $n->mata_pelajaran->nama_mapel,
-                    'kkm' => $n->mata_pelajaran->kkm ?? 75,
+                    'kkm' => $n->mata_pelajaran->getKkmTingkat($tingkat_siswa),
                     'nilai_akhir' => 0,
                 ];
             }

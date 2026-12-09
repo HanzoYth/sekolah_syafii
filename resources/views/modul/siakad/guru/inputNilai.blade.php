@@ -92,7 +92,7 @@
                         @php
                             $namaKelas = $mapel->kelas->nama_ruang ?? ($mapel->kelas->nama_kelas ?? '-');
                             $namaMapel = $mapel->mata_pelajaran->nama_mapel ?? '-';
-                            $kkm = $mapel->mata_pelajaran->kkm ?? 75;
+                            $kkm = $mapel->getKkm();
                             $hari = ucfirst($mapel->hari ?? '-');
                             $jamMulai = substr($mapel->jam_pelajaran->jam_mulai ?? '', 0, 5);
                             $jamSelesai = substr($mapel->jam_pelajaran->jam_selesai ?? '', 0, 5);

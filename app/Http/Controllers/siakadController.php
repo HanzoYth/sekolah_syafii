@@ -131,7 +131,7 @@ class siakadController extends Controller
         $check = $this->guardRoles(['g']);
         if ($check) return $check;
         $guru_id = session('id');
-        $jadwal = \App\Models\jadwal_pelajaran::with(['kelas', 'mata_pelajaran', 'jam_pelajaran', 'tahun_ajaran', 'guru'])->find($jadwal_id);
+        $jadwal = \App\Models\jadwal_pelajaran::with(['kelas', 'mata_pelajaran.kkm_tingkat', 'jam_pelajaran', 'tahun_ajaran', 'guru'])->find($jadwal_id);
         
         if (!$jadwal) {
             return redirect()->back()->with('error', 'Jadwal tidak ditemukan.');
@@ -175,7 +175,9 @@ class siakadController extends Controller
             $nilai[$n->siswa_id][$n->jenis_penilaian_id] = $n->nilai;
         }
 
-        return view('modul.siakad.guru.inputNilaiDetail', compact('jadwal', 'siswa', 'jenis_penilaian', 'nilai', 'isWalasAccess'));
+        $kkm = $jadwal->getKkm();
+
+        return view('modul.siakad.guru.inputNilaiDetail', compact('jadwal', 'siswa', 'jenis_penilaian', 'nilai', 'isWalasAccess', 'kkm'));
     }
 
     public function simpanNilaiSiswa(Request $request, $jadwal_id) {
@@ -1963,7 +1965,7 @@ class siakadController extends Controller
             return redirect('/sk/dsg')->with('error', 'Status Anda pada modul guru bukan sebagai Guru Pengajar.');
         }
 
-        $mapel_guru = \App\Models\jadwal_pelajaran::with(['kelas', 'mata_pelajaran', 'jam_pelajaran', 'tahun_ajaran'])
+        $mapel_guru = \App\Models\jadwal_pelajaran::with(['kelas', 'mata_pelajaran.kkm_tingkat', 'jam_pelajaran', 'tahun_ajaran'])
             ->where('guru_id', $guru_id)
             ->get();
 
@@ -2203,48 +2205,24 @@ class siakadController extends Controller
 
         // 6. Rekap Akumulasi Absensi Kelas (Seluruh Hari Efektif) - Mengintegrasikan Otomatis Data Mapel & Data Walas
         $semua_absensi_siswa = \App\Models\absensi_siswa::whereIn('kelas_id', $kelas_ids_query)->get();
-        $semua_tanggal_efektif = $semua_absensi_siswa->pluck('tanggal')->unique()->values();
+        $semua_tanggal_efektif = $semua_absensi_siswa->map(fn ($r) => substr((string) $r->tanggal, 0, 10))->unique()->values();
         $total_hari_efektif = $semua_tanggal_efektif->count();
 
-        // Rekapitulasi per siswa dihitung secara terpadu
+        // Rekapitulasi per siswa dihitung secara terpadu (tepat 1 status per hari)
         $rekap_akumulasi = [];
         foreach ($siswa as $s) {
-            $h = 0; $skt = 0; $izn = 0; $alp = 0;
-            
-            // Loop setiap tanggal efektif yang ada catatan presensinya
-            foreach ($semua_tanggal_efektif as $tgl) {
-                $abs_tgl = $semua_absensi_siswa->where('siswa_id', $s->id)->where('tanggal', $tgl);
-                if ($abs_tgl->isEmpty()) continue;
-
-                // Prioritaskan verifikasi Walas harian jika ada (jadwal_pelajaran_id null)
-                $walas_rec = $abs_tgl->whereNull('jadwal_pelajaran_id')->first();
-                if ($walas_rec) {
-                    $st = $walas_rec->status;
-                } else {
-                    // Jika walas belum verifikasi hari itu, ambil agregasi dari guru mapel
-                    $mapel_recs = $abs_tgl->whereNotNull('jadwal_pelajaran_id');
-                    if ($mapel_recs->contains('status', 's')) $st = 's';
-                    elseif ($mapel_recs->contains('status', 'i')) $st = 'i';
-                    elseif ($mapel_recs->contains('status', 'a')) $st = 'a';
-                    else $st = 'h';
-                }
-
-                if ($st === 'h') $h++;
-                elseif ($st === 's') $skt++;
-                elseif ($st === 'i') $izn++;
-                elseif ($st === 'a') $alp++;
-            }
-
-            $total_catat = $h + $skt + $izn + $alp;
-            $persen = $total_catat > 0 ? round(($h / $total_catat) * 100) : 0;
+            $rekap_siswa_harian = \App\Models\absensi_siswa::rekapHarianDariKoleksi(
+                $semua_absensi_siswa->where('siswa_id', $s->id),
+                0
+            );
 
             $rekap_akumulasi[$s->id] = [
-                'hadir' => $h,
-                'sakit' => $skt,
-                'izin' => $izn,
-                'alpa' => $alp,
-                'total' => $total_catat,
-                'persentase' => $persen
+                'hadir' => $rekap_siswa_harian['hadir'],
+                'sakit' => $rekap_siswa_harian['sakit'],
+                'izin' => $rekap_siswa_harian['izin'],
+                'alpa' => $rekap_siswa_harian['alpa'],
+                'total' => $rekap_siswa_harian['total'],
+                'persentase' => $rekap_siswa_harian['persentase'],
             ];
         }
 
@@ -2496,18 +2474,7 @@ class siakadController extends Controller
 
         $rata_rata_rapor = $mapel_dinilai > 0 ? round($total_nilai_akhir / $mapel_dinilai, 1) : 0;
 
-        $absensi = \App\Models\absensi_siswa::where('siswa_id', $siswa->id)
-            ->whereNull('jadwal_pelajaran_id')
-            ->get();
-        if ($absensi->isEmpty()) {
-            $absensi = \App\Models\absensi_siswa::where('siswa_id', $siswa->id)->get();
-        }
-        $rekap_absensi = [
-            'hadir' => $absensi->where('status', 'h')->count(),
-            'sakit' => $absensi->where('status', 's')->count(),
-            'izin'  => $absensi->where('status', 'i')->count(),
-            'alpa'  => $absensi->where('status', 'a')->count(),
-        ];
+        $rekap_absensi = \App\Models\absensi_siswa::rekapHarianSiswa((int) $siswa->id);
 
         $raporMeta = $this->getRaporMetadata($siswa, $tahun_aktif, $rata_rata_rapor);
 
@@ -2562,7 +2529,7 @@ class siakadController extends Controller
 
         $jadwal_kelas = collect();
         if ($kelas_id_jadwal) {
-            $jadwal_kelas = \App\Models\jadwal_pelajaran::with(['mata_pelajaran', 'guru'])
+            $jadwal_kelas = \App\Models\jadwal_pelajaran::with(['kelas', 'mata_pelajaran.kkm_tingkat', 'guru'])
                 ->where('kelas_id', $kelas_id_jadwal)
                 ->get()
                 ->unique('mapel_id');
@@ -2771,6 +2738,7 @@ class siakadController extends Controller
         ]);
 
         $mapel = \App\Models\mata_pelajaran::findOrFail($id);
+        $oldKkm = (int) ($mapel->kkm ?? 75);
         $sekolahId = ($request->sekolah_id === 'umum' || empty($request->sekolah_id)) ? null : $request->sekolah_id;
         $sekolah = $sekolahId ? \App\Models\jenis_sekolah::find($sekolahId) : null;
         $isTk = $sekolah && (stripos($sekolah->jenis, 'tk') !== false || stripos($sekolah->jenis, 'paud') !== false);
@@ -2781,6 +2749,10 @@ class siakadController extends Controller
             'sekolah_id' => $sekolahId,
             'kkm' => $kkm
         ]);
+
+        if ($request->filled('kkm') && $kkm !== $oldKkm) {
+            \App\Models\kkm_mapel_tingkat::where('mapel_id', $mapel->id)->update(['kkm' => $kkm]);
+        }
         $jenjangNama = $sekolah ? 'Jenjang ' . strtoupper($sekolah->jenis) : 'Umum (Semua Jenjang)';
         return redirect('/sk/kelola-mapel')->with('success', "Mata Pelajaran '{$request->nama_mapel}' ({$jenjangNama}) berhasil diperbarui.");
     }
@@ -2905,12 +2877,14 @@ class siakadController extends Controller
                 if ($val !== null && $val !== '') {
                     $kkm_val = max(0, min(100, intval($val)));
                     \App\Models\mata_pelajaran::where('id', $mapel_id)->update(['kkm' => $kkm_val]);
+                    \App\Models\kkm_mapel_tingkat::where('mapel_id', $mapel_id)->update(['kkm' => $kkm_val]);
                     $updated_count++;
                 }
             }
         } elseif ($request->filled('mapel_id') && $request->filled('kkm_tunggal')) {
             $kkm_val = max(0, min(100, intval($request->kkm_tunggal)));
             \App\Models\mata_pelajaran::where('id', $request->mapel_id)->update(['kkm' => $kkm_val]);
+            \App\Models\kkm_mapel_tingkat::where('mapel_id', $request->mapel_id)->update(['kkm' => $kkm_val]);
             $updated_count++;
         }
 
@@ -3673,18 +3647,8 @@ class siakadController extends Controller
             return $item;
         });
 
-        // Rekap Absensi Utama (Prioritaskan Harian Wali Kelas jika ada, atau gabungan)
-        $sumber_rekap = $riwayat_absensi_harian->isNotEmpty() ? $riwayat_absensi_harian : $semua_absensi;
-        $total_rekap = $sumber_rekap->count();
-        $hadir_rekap = $sumber_rekap->where('status', 'h')->count();
-        $rekap_absen = [
-            'h' => $hadir_rekap,
-            'i' => $sumber_rekap->where('status', 'i')->count(),
-            's' => $sumber_rekap->where('status', 's')->count(),
-            'a' => $sumber_rekap->where('status', 'a')->count(),
-            'total' => $total_rekap,
-            'persentase' => $total_rekap > 0 ? round(($hadir_rekap / $total_rekap) * 100) : 100,
-        ];
+        // Rekap Absensi Utama (1 status kehadiran per hari)
+        $rekap_absen = \App\Models\absensi_siswa::rekapHarianDariKoleksi($semua_absensi, 100);
 
         $total_mapel_sesi = $riwayat_absensi_mapel->count();
         $hadir_mapel_sesi = $riwayat_absensi_mapel->where('status', 'h')->count();
@@ -3837,19 +3801,8 @@ class siakadController extends Controller
             'predikat_umum' => $predikat_umum,
         ];
 
-        // Ambil rekap absen harian wali kelas untuk ditampilkan di rapor
-        $absensi = \App\Models\absensi_siswa::where('siswa_id', $siswa_id)
-            ->whereNull('jadwal_pelajaran_id')
-            ->get();
-        if ($absensi->isEmpty()) {
-            $absensi = \App\Models\absensi_siswa::where('siswa_id', $siswa_id)->get();
-        }
-        $rekap_absen = [
-            'h' => $absensi->where('status', 'h')->count(),
-            'i' => $absensi->where('status', 'i')->count(),
-            's' => $absensi->where('status', 's')->count(),
-            'a' => $absensi->where('status', 'a')->count(),
-        ];
+        // Ambil rekap absen harian (1 status kehadiran per hari) untuk ditampilkan di rapor
+        $rekap_absen = \App\Models\absensi_siswa::rekapHarianSiswa((int) $siswa_id);
 
         $raporMeta = $this->getRaporMetadata($siswa, $tahun_aktif, $rata_rata);
         $catatanMapelDb = $raporMeta['catatan_mapel_db'] ?? [];
