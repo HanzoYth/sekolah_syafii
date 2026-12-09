@@ -502,8 +502,8 @@
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <span class="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-100">
-                        <i class="fa-solid fa-pen-to-square mr-1.5 text-emerald-600"></i> Edit Status Aktif
+                    <span class="text-xs text-slate-600 flex items-center gap-1.5">
+                        <i class="fa-solid fa-circle-info text-emerald-600"></i> Klik tombol <strong>Edit</strong> pada baris siswa untuk mengubah status.
                     </span>
                 </div>
             </div>
@@ -723,9 +723,9 @@
                                                     data-status="{{ $status }}"
                                                     data-status-awal="{{ $info['status_awal'] ?? '' }}"
                                                     data-keterangan="{{ $keterangan }}"
-                                                    class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors cursor-pointer w-full md:w-auto">
+                                                    class="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer w-full md:w-auto">
                                                 <i class="fa-solid fa-pen-to-square text-[11px]"></i>
-                                                <span>Edit Status</span>
+                                                <span>Edit</span>
                                             </button>
                                         </td>
                                     </tr>
