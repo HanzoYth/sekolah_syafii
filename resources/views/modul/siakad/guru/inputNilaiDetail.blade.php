@@ -5,7 +5,7 @@
     initials="GR">
 
     @php
-        $kkm = $jadwal->mata_pelajaran->kkm ?? 75;
+        $kkm = isset($kkm) ? (int) $kkm : $jadwal->getKkm();
         $namaKelas = $jadwal->kelas->nama_ruang ?? ($jadwal->kelas->nama_kelas ?? '-');
         $namaMapel = $jadwal->mata_pelajaran->nama_mapel ?? '-';
         $tahunAjaran = $jadwal->tahun_ajaran->nama ?? 'Tahun Ajaran Aktif';
@@ -425,9 +425,15 @@
             <p class="text-xs text-slate-500 mb-3 leading-relaxed">
                 Apakah Anda ingin mengisi seluruh kotak nilai yang masih <strong>KOSONG</strong> dengan nilai standar KKM (<strong class="text-emerald-700" id="qfKkmVal"></strong>)?
             </p>
-            <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200 mb-4 text-xs text-emerald-800 text-left leading-relaxed">
-                <i class="fa-solid fa-circle-check text-emerald-600 mr-1.5"></i> Nilai yang sudah diisi sebelumnya <strong>tidak akan ditimpa</strong>. Anda tetap dapat mengubah angka nilai sebelum menekan tombol Simpan.
+            <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200 mb-3 text-xs text-emerald-800 text-left leading-relaxed">
+                <i class="fa-solid fa-circle-check text-emerald-600 mr-1.5"></i> Secara default, nilai yang sudah diisi sebelumnya <strong>tidak akan ditimpa</strong>. Anda tetap dapat mengubah angka nilai sebelum menekan tombol Simpan.
             </div>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 mb-4 text-left cursor-pointer select-none">
+                <input type="checkbox" id="qfOverwriteExisting" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                <span class="text-xs text-slate-700 leading-relaxed">
+                    <strong>Timpa juga nilai yang sudah terisi</strong> dengan standar KKM (<span id="qfKkmOverwriteVal">{{ $kkm }}</span>)
+                </span>
+            </label>
             <div class="flex items-center justify-center gap-3">
                 <button type="button" onclick="tutupModalQuickFill()" class="w-1/2 py-2.5 px-4 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
                     Batal
@@ -736,6 +742,10 @@
             quickFillTargetVal = val;
             const kkmEl = document.getElementById('qfKkmVal');
             if (kkmEl) kkmEl.innerText = val;
+            const kkmOverwriteEl = document.getElementById('qfKkmOverwriteVal');
+            if (kkmOverwriteEl) kkmOverwriteEl.innerText = val;
+            const overwriteCheckbox = document.getElementById('qfOverwriteExisting');
+            if (overwriteCheckbox) overwriteCheckbox.checked = false;
             const modal = document.getElementById('modalQuickFillKKM');
             if (modal) modal.classList.remove('hidden');
         }
@@ -746,17 +756,23 @@
         }
 
         function eksekusiQuickFill() {
+            const overwriteCheckbox = document.getElementById('qfOverwriteExisting');
+            const overwrite = Boolean(overwriteCheckbox && overwriteCheckbox.checked);
             tutupModalQuickFill();
             const inputs = document.querySelectorAll('.input-score-cell');
             let filledCount = 0;
             inputs.forEach(inp => {
-                if (!inp.value || inp.value.trim() === '') {
+                if (overwrite || !inp.value || inp.value.trim() === '') {
                     inp.value = quickFillTargetVal;
                     inp.dispatchEvent(new Event('input', { bubbles: true }));
                     filledCount++;
                 }
             });
-            showQuickFillToast(`Berhasil mengisi ${filledCount} kotak nilai kosong dengan angka KKM (${quickFillTargetVal}). Jangan lupa klik 'Simpan Nilai'.`);
+            if (filledCount === 0 && !overwrite) {
+                showQuickFillToast('Semua kotak nilai sudah terisi. Centang opsi timpa jika ingin mengganti dengan KKM baru.');
+                return;
+            }
+            showQuickFillToast(`Berhasil mengisi ${filledCount} kotak nilai dengan angka KKM (${quickFillTargetVal}). Jangan lupa klik 'Simpan Nilai'.`);
         }
 
         function showQuickFillToast(msg) {

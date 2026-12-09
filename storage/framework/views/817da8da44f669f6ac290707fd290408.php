@@ -247,6 +247,13 @@
         </div>
 
         <div class="p-6">
+            <?php
+                $mapel_umum = $data_mapel->filter(fn ($m) => empty($m->sekolah_id));
+                $activeSchool = $sekolah_id ? $data_sekolah->firstWhere('id', $sekolah_id) : $data_sekolah->first();
+                $defaultActiveJenjang = $activeSchool ? strtolower($activeSchool->jenis) : ($mapel_umum->count() > 0 ? 'umum' : 'sd');
+                $is_umum_active = !$activeSchool;
+            ?>
+
             <!-- Navigasi Tab Jenjang Sekolah -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-100">
                 <!-- Tab Buttons -->
@@ -278,6 +285,21 @@
                             </span>
                         </button>
                     <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+
+                    <?php if($mapel_umum->count() > 0): ?>
+                        <button type="button"
+                                onclick="switchJenjangTab('umum')"
+                                id="tab-btn-umum"
+                                class="tab-jenjang-btn px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer <?php echo e($is_umum_active ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'); ?>">
+                            <i class="fa-solid fa-layer-group text-[11px]"></i>
+                            <span>UMUM</span>
+                            <span class="text-[10px] opacity-80">(Semua Jenjang)</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono <?php echo e($is_umum_active ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600 border border-slate-200'); ?>">
+                                <?php echo e($mapel_umum->count()); ?>
+
+                            </span>
+                        </button>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Search Input -->
@@ -383,6 +405,59 @@
                     </div>
                 <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
 
+                <?php if($mapel_umum->count() > 0): ?>
+                    <div id="pane-jenjang-umum" class="tab-pane-jenjang <?php echo e($is_umum_active ? '' : 'hidden'); ?>">
+                        <div class="mb-3 px-3 py-2 bg-emerald-50/70 border border-emerald-100 rounded-lg flex items-center justify-between text-xs text-emerald-800">
+                            <div class="flex items-center gap-2">
+                                <i class="fa-solid fa-circle-info text-emerald-600"></i>
+                                <span>Mengatur KKM untuk <strong>Mata Pelajaran UMUM (Lintas Jenjang)</strong>. Nilai KKM ini berlaku seragam di semua kelas yang menggunakan mata pelajaran terkait.</span>
+                            </div>
+                            <span class="font-bold hidden md:inline text-emerald-700">Skala Penilaian: 0 - 100</span>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse min-w-[500px] tabel-kkm-jenjang" id="tabel-umum">
+                                <thead>
+                                    <tr class="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                        <th class="px-4 py-3 w-10 text-center">No</th>
+                                        <th class="px-4 py-3 min-w-[240px]">Nama Mata Pelajaran</th>
+                                        <th class="px-4 py-3 text-center w-48">Standar KKM (Semua Jenjang)</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 text-sm">
+                                    <?php $__currentLoopData = $mapel_umum; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $m): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                        <tr class="hover:bg-slate-50/60 transition-colors mapel-row" data-nama="<?php echo e(strtolower($m->nama_mapel)); ?>">
+                                            <td class="px-4 py-3.5 text-center text-slate-400 font-medium text-xs"><?php echo e($loop->iteration); ?></td>
+                                            <td class="px-4 py-3.5">
+                                                <div class="flex items-center gap-2.5">
+                                                    <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                                                        <i class="fa-solid fa-book"></i>
+                                                    </div>
+                                                    <div>
+                                                        <strong class="font-bold text-slate-800 text-xs sm:text-sm block"><?php echo e($m->nama_mapel); ?></strong>
+                                                        <span class="text-[11px] text-slate-400 font-mono">ID: MAPEL-<?php echo e(str_pad($m->id, 3, '0', STR_PAD_LEFT)); ?></span>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td class="px-3 py-3 text-center">
+                                                <div class="inline-flex flex-col items-center">
+                                                    <input type="number"
+                                                           name="kkm[<?php echo e($m->id); ?>]"
+                                                           id="kkm-umum-<?php echo e($m->id); ?>"
+                                                           value="<?php echo e($m->kkm ?? 75); ?>"
+                                                           min="0" max="100" required
+                                                           class="input-kkm-row kkm-input-umum kkm-row-<?php echo e($m->id); ?> w-20 px-2 py-1.5 text-xs font-bold text-center text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors">
+                                                    <span class="text-[10px] text-slate-400 mt-0.5">/ 100</span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
                 <!-- Footer Bar -->
                 <div class="mt-6 px-6 py-4 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-b-xl">
                     <span class="text-xs text-slate-500 flex items-center gap-1.5">
@@ -472,7 +547,7 @@
         }
 
         // 2. Tab Navigation & KKM Per Tingkatan
-        window.currentActiveJenjang = '<?php echo e(strtolower($data_sekolah->first()->jenis ?? "sd")); ?>';
+        window.currentActiveJenjang = '<?php echo e($defaultActiveJenjang); ?>';
 
         function switchJenjangTab(jenjangKey) {
             window.currentActiveJenjang = jenjangKey;
@@ -508,7 +583,8 @@
 
         // KKM Massal pada Tab Aktif
         function terapkanKkmMassal() {
-            const massalVal = parseInt(document.getElementById('kkmMassalInput').value) || 75;
+            const rawVal = parseInt(document.getElementById('kkmMassalInput').value, 10);
+            const massalVal = isNaN(rawVal) ? 75 : Math.max(0, Math.min(100, rawVal));
             const activeJenjang = window.currentActiveJenjang;
             
             // Set ke semua input KKM di tab yang aktif (atau semua tab jika tidak spesifik)
