@@ -133,6 +133,12 @@
                             </a>
                         </li>
                         @if ($isAdmin)
+                            <li class="menu-item {{ request()->is('sk/absensi-walas*') ? 'active' : '' }}">
+                                <a href="/sk/absensi-walas">
+                                    <i class="fa-solid fa-clipboard-user"></i>
+                                    <span>Absensi Siswa</span>
+                                </a>
+                            </li>
                             <li class="menu-item {{ request()->is('sk/gsp*') ? 'active' : '' }}">
                                 <a href="/sk/gsp">
                                     <i class="fa-solid fa-file-invoice-dollar"></i>

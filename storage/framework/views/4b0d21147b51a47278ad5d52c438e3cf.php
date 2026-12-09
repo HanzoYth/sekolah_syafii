@@ -1,17 +1,17 @@
 <?php if (isset($component)) { $__componentOriginal9a0c4a580c8c25bcd5a395abd953ea14 = $component; } ?>
 <?php if (isset($attributes)) { $__attributesOriginal9a0c4a580c8c25bcd5a395abd953ea14 = $attributes; } ?>
-<?php $component = Illuminate\View\AnonymousComponent::resolve(['view' => 'components.siakad-layout','data' => ['title' => 'Absensi & Rekap Kehadiran Kelas','description' => 'Kelola presensi harian siswa perwalian dan pantau rekapitulasi kehadiran akumulatif semester.','position' => 'Guru Wali Kelas','initials' => 'WK']] + (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag ? $attributes->all() : [])); ?>
+<?php $component = Illuminate\View\AnonymousComponent::resolve(['view' => 'components.siakad-layout','data' => ['title' => 'Absensi & Rekap Kehadiran Kelas','description' => 'Kelola presensi harian siswa perwalian, edit status kehadiran, dan pantau riwayat perubahan.','position' => !empty($isAdmin) ? 'Admin SIAKAD' : 'Guru Wali Kelas','initials' => !empty($isAdmin) ? 'AD' : 'WK']] + (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag ? $attributes->all() : [])); ?>
 <?php $component->withName('siakad-layout'); ?>
 <?php if ($component->shouldRender()): ?>
 <?php $__env->startComponent($component->resolveView(), $component->data()); ?>
 <?php if (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag): ?>
 <?php $attributes = $attributes->except(\Illuminate\View\AnonymousComponent::ignoredParameterNames()); ?>
 <?php endif; ?>
-<?php $component->withAttributes(['title' => 'Absensi & Rekap Kehadiran Kelas','description' => 'Kelola presensi harian siswa perwalian dan pantau rekapitulasi kehadiran akumulatif semester.','position' => 'Guru Wali Kelas','initials' => 'WK']); ?>
+<?php $component->withAttributes(['title' => 'Absensi & Rekap Kehadiran Kelas','description' => 'Kelola presensi harian siswa perwalian, edit status kehadiran, dan pantau riwayat perubahan.','position' => \Illuminate\View\Compilers\BladeCompiler::sanitizeComponentAttribute(!empty($isAdmin) ? 'Admin SIAKAD' : 'Guru Wali Kelas'),'initials' => \Illuminate\View\Compilers\BladeCompiler::sanitizeComponentAttribute(!empty($isAdmin) ? 'AD' : 'WK')]); ?>
 
      <?php $__env->slot('breadcrumb', null, []); ?> 
         <li class="flex items-center">
-            <a href="/sk/dsg" class="text-slate-500 hover:text-emerald-600 transition-colors">Dashboard</a>
+            <a href="<?php echo e(!empty($isAdmin) ? '/sk/das' : '/sk/dsg'); ?>" class="text-slate-500 hover:text-emerald-600 transition-colors">Dashboard</a>
             <i class="fa-solid fa-chevron-right text-[10px] mx-2 text-slate-400"></i>
         </li>
         <li class="flex items-center">
@@ -74,6 +74,10 @@
             }
             .walas-absensi-row td.col-catatan {
                 padding-top: 4px !important;
+                margin-bottom: 10px !important;
+            }
+            .walas-absensi-row td.col-aksi {
+                padding-top: 4px !important;
             }
         }
     </style>
@@ -88,30 +92,60 @@
         </div>
     <?php endif; ?>
 
+    <?php if(session('error')): ?>
+        <div class="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3 shadow-sm">
+            <i class="fa-solid fa-circle-exclamation text-rose-600 text-lg mt-0.5"></i>
+            <div>
+                <p class="font-semibold text-sm">Gagal!</p>
+                <p class="text-sm mt-0.5"><?php echo e(session('error')); ?></p>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <?php
         $activeTab = $tab ?? request('tab', 'harian');
+        $kelasQueryParam = (!empty($isAdmin) && !empty($wallas->kelas_id)) ? '&kelas_id=' . $wallas->kelas_id : '';
     ?>
 
     <!-- Header & Tab Switcher -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div class="inline-flex flex-wrap p-1.5 rounded-xl bg-slate-200/70 border border-slate-200 self-start gap-1">
-            <a href="/sk/absensi-walas?tab=harian&tanggal=<?php echo e($tanggal); ?>" 
-               class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all <?php echo e($activeTab !== 'rekap' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
+            <a href="/sk/absensi-walas?tab=harian&tanggal=<?php echo e($tanggal); ?><?php echo e($kelasQueryParam); ?>" 
+               class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all <?php echo e(!in_array($activeTab, ['rekap', 'log'], true) ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
                 <i class="fa-solid fa-clipboard-user"></i>
-                <span>Input Absensi Harian</span>
+                <span>Absensi Harian</span>
             </a>
-            <a href="/sk/absensi-walas?tab=rekap&tanggal=<?php echo e($tanggal); ?>" 
+            <a href="/sk/absensi-walas?tab=rekap&tanggal=<?php echo e($tanggal); ?><?php echo e($kelasQueryParam); ?>" 
                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all <?php echo e($activeTab === 'rekap' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
                 <i class="fa-solid fa-chart-pie"></i>
                 <span>Rekap Akumulasi Semester</span>
+            </a>
+            <a href="/sk/absensi-walas?tab=log&tanggal=<?php echo e($tanggal); ?><?php echo e($kelasQueryParam); ?>" 
+               class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all <?php echo e($activeTab === 'log' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <span>Riwayat Perubahan</span>
+                <?php if(isset($riwayat_log) && $riwayat_log->count() > 0): ?>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-700"><?php echo e($riwayat_log->count()); ?></span>
+                <?php endif; ?>
             </a>
         </div>
 
         <form method="GET" action="/sk/absensi-walas" class="flex flex-wrap items-center gap-2.5">
             <input type="hidden" name="tab" value="<?php echo e($activeTab); ?>">
+            <?php if(!empty($isAdmin) && isset($daftar_semua_kelas) && $daftar_semua_kelas->count() > 0): ?>
+                <select name="kelas_id" onchange="this.form.submit()"
+                        class="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none focus:border-emerald-500 shadow-sm">
+                    <?php $__currentLoopData = $daftar_semua_kelas; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $dk): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <option value="<?php echo e($dk->id); ?>" <?php echo e(($wallas->kelas_id ?? null) == $dk->id ? 'selected' : ''); ?>>
+                            <?php echo e($dk->nama_ruang); ?>
+
+                        </option>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+                </select>
+            <?php endif; ?>
             <div class="relative">
                 <i class="fa-regular fa-calendar absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input type="date" name="tanggal" value="<?php echo e($tanggal); ?>" 
+                <input type="date" name="tanggal" value="<?php echo e($tanggal); ?>" max="<?php echo e(date('Y-m-d')); ?>"
                        class="pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none focus:border-emerald-500 shadow-sm">
             </div>
             <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5">
@@ -246,6 +280,117 @@
                 </table>
             </div>
         </div>
+    <?php elseif($activeTab === 'log'): ?>
+        <?php
+            $statusBadgeMap = [
+                'h' => ['label' => 'Hadir', 'class' => 'bg-emerald-100 text-emerald-800 border-emerald-200'],
+                's' => ['label' => 'Sakit', 'class' => 'bg-amber-100 text-amber-800 border-amber-200'],
+                'i' => ['label' => 'Izin', 'class' => 'bg-blue-100 text-blue-800 border-blue-200'],
+                'a' => ['label' => 'Alpa', 'class' => 'bg-rose-100 text-rose-800 border-rose-200'],
+            ];
+        ?>
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-800">Riwayat Perubahan Status Kehadiran Siswa</h3>
+                    <p class="text-xs text-slate-500">Mencatat setiap revisi status kehadiran beserta alasan dan pelaku perubahan (Admin / Wali Kelas).</p>
+                </div>
+
+                <?php if(!empty($isAdmin)): ?>
+                    <div class="inline-flex p-1 rounded-lg bg-slate-200/70 border border-slate-200 self-start sm:self-auto gap-1">
+                        <a href="/sk/absensi-walas?tab=log&tanggal=<?php echo e($tanggal); ?><?php echo e($kelasQueryParam); ?>&log_scope=kelas"
+                           class="px-3 py-1.5 rounded-md text-xs font-bold transition-all <?php echo e(($log_scope ?? 'kelas') !== 'semua' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
+                            Kelas Ini
+                        </a>
+                        <a href="/sk/absensi-walas?tab=log&tanggal=<?php echo e($tanggal); ?><?php echo e($kelasQueryParam); ?>&log_scope=semua"
+                           class="px-3 py-1.5 rounded-md text-xs font-bold transition-all <?php echo e(($log_scope ?? 'kelas') === 'semua' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'); ?>">
+                            Semua Kelas
+                        </a>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                            <th class="px-4 py-3.5 w-12 text-center">No</th>
+                            <th class="px-4 py-3.5">Waktu Ubah</th>
+                            <th class="px-4 py-3.5">Tanggal Absen</th>
+                            <th class="px-4 py-3.5">Siswa</th>
+                            <th class="px-4 py-3.5 text-center">Perubahan Status</th>
+                            <th class="px-4 py-3.5">Alasan / Keterangan</th>
+                            <th class="px-4 py-3.5">Diubah Oleh</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-sm">
+                        <?php if(isset($riwayat_log) && $riwayat_log->count() > 0): ?>
+                            <?php $__currentLoopData = $riwayat_log; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $log): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                <?php
+                                    $lamaMeta = $log->status_lama ? ($statusBadgeMap[$log->status_lama] ?? ['label' => strtoupper($log->status_lama), 'class' => 'bg-slate-100 text-slate-600 border-slate-200']) : null;
+                                    $baruMeta = $statusBadgeMap[$log->status_baru] ?? ['label' => strtoupper($log->status_baru), 'class' => 'bg-slate-100 text-slate-600 border-slate-200'];
+                                ?>
+                                <tr class="hover:bg-slate-50/70 transition-colors">
+                                    <td class="px-4 py-3.5 text-center text-slate-400 font-medium text-xs"><?php echo e($loop->iteration); ?></td>
+                                    <td class="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                                        <?php echo e(optional($log->created_at)->timezone('Asia/Jakarta')->locale('id')->isoFormat('D MMM Y, HH:mm')); ?> WIB
+                                    </td>
+                                    <td class="px-4 py-3.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                        <?php echo e(\Carbon\Carbon::parse($log->tanggal)->locale('id')->isoFormat('dddd, D MMM Y')); ?>
+
+                                    </td>
+                                    <td class="px-4 py-3.5">
+                                        <span class="font-bold text-slate-800 text-xs sm:text-sm block"><?php echo e($log->siswa->nama ?? '-'); ?></span>
+                                        <span class="text-[11px] text-slate-400 font-mono">
+                                            NIS: <?php echo e($log->siswa->nis ?? '-'); ?>
+
+                                            <?php if(!empty($isAdmin) && ($log_scope ?? 'kelas') === 'semua' && $log->ruangKelas): ?>
+                                                &bull; <?php echo e($log->ruangKelas->nama_ruang); ?>
+
+                                            <?php endif; ?>
+                                        </span>
+                                    </td>
+                                    <td class="px-4 py-3.5 text-center whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1.5">
+                                            <?php if($lamaMeta): ?>
+                                                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border <?php echo e($lamaMeta['class']); ?>">
+                                                    <?php echo e($lamaMeta['label']); ?>
+
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-slate-100 text-slate-500 border-slate-200">
+                                                    Baru
+                                                </span>
+                                            <?php endif; ?>
+                                            <i class="fa-solid fa-arrow-right text-[10px] text-slate-400"></i>
+                                            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border <?php echo e($baruMeta['class']); ?>">
+                                                <?php echo e($baruMeta['label']); ?>
+
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-3.5 text-xs text-slate-700 max-w-xs"><?php echo e($log->alasan); ?></td>
+                                    <td class="px-4 py-3.5">
+                                        <span class="text-xs font-bold text-slate-800 block"><?php echo e($log->diubah_oleh_nama); ?></span>
+                                        <span class="inline-flex items-center px-2 py-0.5 mt-0.5 rounded text-[10px] font-bold <?php echo e($log->diubah_oleh_role === 'Admin' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700'); ?>">
+                                            <?php echo e($log->diubah_oleh_role); ?>
+
+                                        </span>
+                                    </td>
+                                </tr>
+                            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+                        <?php else: ?>
+                            <tr>
+                                <td colspan="7" class="px-6 py-12 text-center text-slate-500 text-xs sm:text-sm">
+                                    <i class="fa-solid fa-clock-rotate-left text-2xl text-slate-300 mb-2 block"></i>
+                                    Belum ada riwayat perubahan status kehadiran yang tercatat.
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     <?php else: ?>
 
 
@@ -371,7 +516,7 @@
 
                 <div class="flex items-center gap-2">
                     <span class="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-100">
-                        <i class="fa-solid fa-eye mr-1.5 text-emerald-600"></i> Mode Pemantauan
+                        <i class="fa-solid fa-pen-to-square mr-1.5 text-emerald-600"></i> Edit Status Aktif
                     </span>
                 </div>
             </div>
@@ -407,6 +552,7 @@
                                 </th>
                                 <th class="px-5 py-3.5 text-center col-status-harian">Status Harian Kelas</th>
                                 <th class="px-5 py-3.5 col-catatan">Catatan / Surat Keterangan</th>
+                                <th class="px-5 py-3.5 text-center col-aksi">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-sm">
@@ -578,12 +724,33 @@
                                             <?php else: ?>
                                                 <span class="text-xs text-slate-400 italic hidden md:inline">-</span>
                                             <?php endif; ?>
+                                            <?php if(!empty($info['last_log'])): ?>
+                                                <div class="text-[11px] text-slate-500 mt-1">
+                                                    <i class="fa-solid fa-clock-rotate-left text-emerald-600 mr-1"></i>
+                                                    Diubah: <strong class="text-slate-700"><?php echo e($info['last_log']->diubah_oleh_nama); ?></strong> (<?php echo e($info['last_log']->diubah_oleh_role); ?>) &bull; <?php echo e(optional($info['last_log']->created_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i')); ?>
+
+                                                </div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="px-5 py-3.5 text-center col-aksi">
+                                            <button type="button"
+                                                    onclick="bukaModalEditAbsensi(this)"
+                                                    data-siswa-id="<?php echo e($s->id); ?>"
+                                                    data-siswa-nama="<?php echo e($s->nama); ?>"
+                                                    data-siswa-nis="<?php echo e($s->nis ?? '-'); ?>"
+                                                    data-status="<?php echo e($status); ?>"
+                                                    data-status-awal="<?php echo e($info['status_awal'] ?? ''); ?>"
+                                                    data-keterangan="<?php echo e($keterangan); ?>"
+                                                    class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors cursor-pointer w-full md:w-auto">
+                                                <i class="fa-solid fa-pen-to-square text-[11px]"></i>
+                                                <span>Edit Status</span>
+                                            </button>
                                         </td>
                                     </tr>
                                 <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="6" class="px-6 py-12 text-center text-slate-500">
+                                    <td colspan="7" class="px-6 py-12 text-center text-slate-500">
                                         <i class="fa-solid fa-folder-open text-2xl text-slate-300 mb-2 block"></i>
                                         Belum ada peserta didik yang terdaftar di kelas rombel ini.
                                     </td>
@@ -702,13 +869,152 @@
                     `;
                 }
 
-                // Tampilkan hanya status tunggal (Hadir/Sakit/Izin/Alpa) khusus mapel ini
-                document.querySelectorAll('.view-semua-mapel').forEach(el => el.classList.add('hidden'));
-                document.querySelectorAll('.mapel-single-item').forEach(el => el.classList.add('hidden'));
-                document.querySelectorAll(`.mapel-single-item.mapel-item-${jadwalId}`).forEach(el => el.classList.remove('hidden'));
+        // Modal Edit Status Kehadiran Siswa (Admin & Wali Kelas)
+        let editStatusAwal = '';
+
+        function updateAlasanRequirement() {
+            const checkedRadio = document.querySelector('input[name="status"]:checked');
+            const statusBaru = checkedRadio ? checkedRadio.value : '';
+            const badgeWajib = document.getElementById('editAlasanWajibBadge');
+            const alasanInput = document.getElementById('editAlasanInput');
+            const statusChanged = (editStatusAwal !== '' && statusBaru !== editStatusAwal);
+            const nonHadir = ['s', 'i', 'a'].includes(statusBaru);
+            const wajib = statusChanged || nonHadir;
+
+            if (badgeWajib) {
+                badgeWajib.style.display = wajib ? 'inline-flex' : 'none';
+            }
+            if (alasanInput) {
+                alasanInput.required = wajib;
             }
         }
+
+        function bukaModalEditAbsensi(btn) {
+            const siswaId = btn.getAttribute('data-siswa-id') || '';
+            const siswaNama = btn.getAttribute('data-siswa-nama') || '-';
+            const siswaNis = btn.getAttribute('data-siswa-nis') || '-';
+            const statusSaatIni = btn.getAttribute('data-status') || 'h';
+            editStatusAwal = btn.getAttribute('data-status-awal') || '';
+            const keteranganLama = btn.getAttribute('data-keterangan') || '';
+
+            document.getElementById('editSiswaId').value = siswaId;
+            document.getElementById('editSiswaNama').textContent = siswaNama;
+            document.getElementById('editSiswaNis').textContent = 'NIS: ' + siswaNis;
+            document.getElementById('editAlasanInput').value = keteranganLama;
+            document.getElementById('editErrorMsg').classList.add('hidden');
+
+            document.querySelectorAll('input[name="status"]').forEach(function(radio) {
+                radio.checked = (radio.value === statusSaatIni);
+            });
+
+            updateAlasanRequirement();
+            document.getElementById('modalEditAbsensiSiswa').classList.remove('hidden');
+        }
+
+        function tutupModalEditAbsensi() {
+            const modal = document.getElementById('modalEditAbsensiSiswa');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function validasiFormEditAbsensi() {
+            const checkedRadio = document.querySelector('input[name="status"]:checked');
+            const statusBaru = checkedRadio ? checkedRadio.value : '';
+            const alasanInput = document.getElementById('editAlasanInput');
+            const alasan = (alasanInput ? alasanInput.value : '').trim();
+            const errBox = document.getElementById('editErrorMsg');
+            const statusChanged = (editStatusAwal !== '' && statusBaru !== editStatusAwal);
+            const nonHadir = ['s', 'i', 'a'].includes(statusBaru);
+
+            if ((statusChanged || nonHadir) && alasan === '') {
+                if (errBox) {
+                    errBox.textContent = 'Keterangan / alasan perubahan wajib diisi saat mengubah status kehadiran.';
+                    errBox.classList.remove('hidden');
+                }
+                if (alasanInput) alasanInput.focus();
+                return false;
+            }
+            if (errBox) errBox.classList.add('hidden');
+            return true;
+        }
     </script>
+
+    <!-- Modal Edit Status Kehadiran Siswa -->
+    <div id="modalEditAbsensiSiswa" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-lg">
+                        <i class="fa-solid fa-user-pen"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-800">Edit Status Kehadiran</h3>
+                        <p class="text-xs text-slate-500"><?php echo e($hari_indonesia); ?></p>
+                    </div>
+                </div>
+                <button type="button" onclick="tutupModalEditAbsensi()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-4">
+                <span id="editSiswaNama" class="text-sm font-bold text-slate-800 block">-</span>
+                <span id="editSiswaNis" class="text-xs font-mono text-slate-500">NIS: -</span>
+            </div>
+
+            <form action="/sk/simpan-absensi-walas" method="POST" onsubmit="return validasiFormEditAbsensi()">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="tanggal" value="<?php echo e($tanggal); ?>">
+                <?php if(!empty($isAdmin) && !empty($wallas->kelas_id)): ?>
+                    <input type="hidden" name="kelas_id" value="<?php echo e($wallas->kelas_id); ?>">
+                <?php endif; ?>
+                <input type="hidden" name="siswa_id" id="editSiswaId" value="">
+
+                <div class="mb-4">
+                    <label class="block text-xs font-bold text-slate-700 mb-2">Pilih Status Kehadiran Baru</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-emerald-400 cursor-pointer bg-white">
+                            <input type="radio" name="status" value="h" onchange="updateAlasanRequirement()" class="text-emerald-600 focus:ring-emerald-500">
+                            <span class="text-xs font-bold text-emerald-700">Hadir</span>
+                        </label>
+                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-amber-400 cursor-pointer bg-white">
+                            <input type="radio" name="status" value="s" onchange="updateAlasanRequirement()" class="text-amber-600 focus:ring-amber-500">
+                            <span class="text-xs font-bold text-amber-700">Sakit</span>
+                        </label>
+                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer bg-white">
+                            <input type="radio" name="status" value="i" onchange="updateAlasanRequirement()" class="text-blue-600 focus:ring-blue-500">
+                            <span class="text-xs font-bold text-blue-700">Izin</span>
+                        </label>
+                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-rose-400 cursor-pointer bg-white">
+                            <input type="radio" name="status" value="a" onchange="updateAlasanRequirement()" class="text-rose-600 focus:ring-rose-500">
+                            <span class="text-xs font-bold text-rose-700">Alpa</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="editAlasanInput" class="text-xs font-bold text-slate-700">Keterangan / Alasan Perubahan</label>
+                        <span id="editAlasanWajibBadge" class="inline-flex items-center px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Wajib diisi</span>
+                    </div>
+                    <textarea id="editAlasanInput" name="alasan" rows="3"
+                              placeholder="Contoh: Surat izin/dokter menyusul, atau koreksi salah input..."
+                              class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white"></textarea>
+                    <p id="editErrorMsg" class="hidden text-xs text-rose-600 font-semibold mt-1.5"></p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2">
+                    <button type="button" onclick="tutupModalEditAbsensi()"
+                            class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors">
+                        Batal
+                    </button>
+                    <button type="submit"
+                            class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-sm inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
  <?php echo $__env->renderComponent(); ?>
 <?php endif; ?>
 <?php if (isset($__attributesOriginal9a0c4a580c8c25bcd5a395abd953ea14)): ?>
